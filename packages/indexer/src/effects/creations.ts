@@ -30,7 +30,12 @@ type CreationsInput = {
 // Pages through HyperSync until the range is covered (to_block is
 // exclusive, next_block marks the resume point). When the traces archive
 // is still behind the range we need, wait and retry instead of failing.
-export async function fetchHypersyncCreations(input: CreationsInput): Promise<EvmCreation[]> {
+export type HypersyncFetchStats = { pages: number; rateLimited: number };
+
+export async function fetchHypersyncCreations(
+  input: CreationsInput,
+  stats: HypersyncFetchStats = { pages: 0, rateLimited: 0 },
+): Promise<EvmCreation[]> {
   const token = process.env.ENVIO_API_TOKEN;
   if (!token) {
     throw new Error('ENVIO_API_TOKEN is required to query HyperSync traces');
@@ -66,6 +71,8 @@ export async function fetchHypersyncCreations(input: CreationsInput): Promise<Ev
       }),
       hypersyncRateLimiter,
     );
+    stats.pages++;
+    stats.rateLimited += res.rateLimited;
     if (!res.ok) {
       throw new Error(`HyperSync traces query failed: ${res.status} ${res.body}`);
     }
@@ -173,7 +180,9 @@ const creationsOutput = () =>
 
 // Cached: after a restart, already-scanned windows replay from the cache
 // instead of hitting the upstream again. Capped because the preload pass
-// fires the whole batch at once and the token allows 30 requests a minute.
+// fires the whole batch at once and the token allows 15 requests a minute.
+// Logs one line per window: envio writes nothing until a whole batch is
+// fetched, so without it a slow sync looks the same as a stuck one.
 export const getHypersyncCreations = createEffect(
   {
     name: 'getHypersyncCreations',
@@ -182,7 +191,20 @@ export const getHypersyncCreations = createEffect(
     rateLimit: { calls: HYPERSYNC_CALLS_PER_MINUTE, per: 'minute' },
     cache: true,
   },
-  async ({ input }) => fetchHypersyncCreations(input),
+  async ({ input, context }) => {
+    const stats: HypersyncFetchStats = { pages: 0, rateLimited: 0 };
+    const startedAt = Date.now();
+    const creations = await fetchHypersyncCreations(input, stats);
+    context.log.info('HyperSync window fetched', {
+      fromBlock: input.fromBlock,
+      toBlock: input.toBlock,
+      pages: stats.pages,
+      rateLimited: stats.rateLimited,
+      creations: creations.length,
+      seconds: Math.round((Date.now() - startedAt) / 1000),
+    });
+    return creations;
+  },
 );
 
 // No cap: the devnode is not metered and runs a block at a time.

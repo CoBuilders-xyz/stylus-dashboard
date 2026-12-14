@@ -12,7 +12,10 @@ description: Indexes Stylus ecosystem metrics on Arbitrum One
 # One effect call per onBlock firing, and each one fetches a whole block window
 # from HyperSync. At the default of 5000 the preload pass fans all of them out
 # at once and the process runs out of heap. See issue #53.
-full_batch_size: 250
+# Envio commits nothing until every window of a batch is fetched, and the
+# token allows about 15 requests a minute. At 250 the first rows took hours;
+# at 25 a batch commits every few minutes.
+full_batch_size: 25
 
 field_selection:
   transaction_fields:

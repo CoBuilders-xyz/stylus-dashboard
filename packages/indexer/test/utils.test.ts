@@ -39,7 +39,7 @@ describe('postJson', () => {
 
     const res = await postJson('https://example.test', {}, '{}');
 
-    expect(res).toEqual({ ok: true, status: 200, body: '{"a":1}' });
+    expect(res).toEqual({ ok: true, status: 200, body: '{"a":1}', rateLimited: 0 });
   });
 
   it('aborts a hung request after the timeout, with a fresh signal per attempt', async () => {
@@ -77,7 +77,7 @@ describe('postJson', () => {
     const promise = postJson('https://example.test', {}, '{}');
     await vi.runAllTimersAsync();
 
-    expect(await promise).toEqual({ ok: true, status: 200, body: 'late body' });
+    expect(await promise).toEqual({ ok: true, status: 200, body: 'late body', rateLimited: 0 });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -96,7 +96,7 @@ describe('postJson', () => {
     const promise = postJson('https://example.test', {}, '{}', limiter);
     await vi.runAllTimersAsync();
 
-    expect(await promise).toEqual({ ok: true, status: 200, body: 'ok' });
+    expect(await promise).toEqual({ ok: true, status: 200, body: 'ok', rateLimited: 0 });
     expect(acquireSpy).toHaveBeenCalledTimes(2);
   });
 
@@ -116,5 +116,30 @@ describe('postJson', () => {
     await vi.advanceTimersByTimeAsync(1);
     await pending;
     expect(acquired).toBe(true);
+  });
+
+  it('pauses every caller of the limiter while a 429 waits out its window', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const limiter = new RateLimiter(100, 60_000);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response('', { status: 429, headers: { 'x-ratelimit-reset': '30' } }),
+      )
+      .mockImplementation(async () => new Response('ok', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const first = postJson('https://example.test', {}, '{}', limiter);
+    await vi.advanceTimersByTimeAsync(0);
+    // A second caller arrives after the 429: it must wait too.
+    const second = postJson('https://example.test', {}, '{}', limiter);
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(first).resolves.toMatchObject({ status: 200, rateLimited: 1 });
+    await expect(second).resolves.toMatchObject({ status: 200, rateLimited: 0 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });
