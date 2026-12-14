@@ -59,7 +59,7 @@ The local development path uses RPC blocks and receipts for **direct creations o
 
 ### Persistence and recovery
 
-The CLI command `pnpm envio start` resumes persisted progress; the current Dockerfile adds `-r`, which clears and rebuilds storage. See the [operations runbook](deployment.md) for restart, migration and recovery procedures. Envio handles forks and reorgs.
+The Dockerfile runs `pnpm envio start` without `-r`, so a restart resumes persisted progress. Envio refuses to resume after an incompatible config or schema change, and does not check handler code; see the [indexer README](../packages/indexer/README.md#resetting-the-indexer) for the manual reset. See the [operations runbook](deployment.md) for restart, migration and recovery procedures. Envio handles forks and reorgs.
 
 ## Query and rendering design
 

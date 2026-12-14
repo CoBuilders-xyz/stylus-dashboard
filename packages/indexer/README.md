@@ -21,6 +21,7 @@ A reset deletes all indexed data and starts the sync from `start_block`. On a me
 
 1. In the indexer service settings, set **Custom Start Command** to `pnpm envio start -r`, and deploy the commit you want.
 2. Wait for `Initializing the indexer storage...` and then `The indexer storage is ready. Starting indexing!` in the logs.
-3. Remove the Custom Start Command again right away, so the Dockerfile's `pnpm envio start` applies. Removing it redeploys, and that deploy resumes from the new data. While the override is set, every crash or restart wipes the data again.
+3. Remove the Custom Start Command again right away, then **deploy the staged change**. Railway stages service-setting changes: removing the override does not redeploy by itself, and until you deploy it the running deployment keeps `-r`. While `-r` is active, every crash or restart wipes the data again.
+4. In the new deployment's logs, check for `Found existing indexer storage. Resuming indexing state...` and `Successfully resumed indexing state! Continuing from the last checkpoint.`, not `Initializing the indexer storage...`.
 
 **Locally:** `pnpm dev:reset` (`envio dev -r`), or `pnpm envio local db-migrate setup` to drop and recreate the schema without starting the indexer.
