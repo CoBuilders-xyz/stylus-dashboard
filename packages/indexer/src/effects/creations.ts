@@ -13,12 +13,13 @@ import {
   HYPERSYNC_CALLS_PER_MINUTE,
   LAG_RETRY_ATTEMPTS,
   LAG_RETRY_DELAY_MS,
+  RATE_LIMIT_WINDOW_MS,
   hypersyncTracesUrl,
 } from '../config.js';
 
 // Envio rate-limits effect invocations, while this shared limiter also covers
 // pagination and transient retries performed inside a single invocation.
-const hypersyncRateLimiter = new RateLimiter(HYPERSYNC_CALLS_PER_MINUTE, 60_000);
+const hypersyncRateLimiter = new RateLimiter(HYPERSYNC_CALLS_PER_MINUTE, RATE_LIMIT_WINDOW_MS);
 
 type CreationsInput = {
   chainId: number;

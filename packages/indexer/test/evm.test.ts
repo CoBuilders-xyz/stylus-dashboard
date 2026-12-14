@@ -6,6 +6,8 @@ import {
   HISTORICAL_WINDOW,
   REALTIME_WINDOW,
   STYLUS_DEPLOYER_ADDRESS,
+  RATE_LIMIT_JITTER_MS,
+  RATE_LIMIT_WINDOW_MS,
   TRANSIENT_RETRY_ATTEMPTS,
   TRANSIENT_RETRY_DELAY_MS,
 } from '../src/config';
@@ -993,6 +995,52 @@ describe('postJson retries', () => {
     await vi.advanceTimersByTimeAsync(2_000);
     await expect(pending).resolves.toMatchObject({ status: 200 });
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits a whole window on a 429 without a valid reset header', async () => {
+    vi.useFakeTimers();
+    // No jitter, so each retry lands exactly one window after the last.
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('', { status: 429 }))
+      .mockResolvedValueOnce(rateLimited('not-a-number'))
+      .mockResolvedValueOnce(ok());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const pending = postJson('https://example.test', {}, '{}');
+
+    // The old fixed backoff retried after 2s; HyperSync's window is 60s.
+    await vi.advanceTimersByTimeAsync(RATE_LIMIT_WINDOW_MS - 1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    // An unparseable header counts as missing.
+    await vi.advanceTimersByTimeAsync(RATE_LIMIT_WINDOW_MS - 1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(pending).resolves.toMatchObject({ status: 200 });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    random.mockRestore();
+  });
+
+  it('adds at most RATE_LIMIT_JITTER_MS of jitter to the no-header wait', async () => {
+    vi.useFakeTimers();
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.999);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response('', { status: 429 }))
+      .mockResolvedValueOnce(ok());
+    vi.stubGlobal('fetch', fetchMock);
+
+    const pending = postJson('https://example.test', {}, '{}');
+    await vi.advanceTimersByTimeAsync(RATE_LIMIT_WINDOW_MS);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(RATE_LIMIT_JITTER_MS);
+    await expect(pending).resolves.toMatchObject({ status: 200 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    random.mockRestore();
   });
 
   it('falls back to the fixed backoff on 5xx, which carries no reset header', async () => {

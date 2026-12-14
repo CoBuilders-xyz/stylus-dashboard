@@ -1,5 +1,6 @@
 import {
   RATE_LIMIT_JITTER_MS,
+  RATE_LIMIT_WINDOW_MS,
   REQUEST_TIMEOUT_MS,
   TRANSIENT_RETRY_ATTEMPTS,
   TRANSIENT_RETRY_DELAY_MS,
@@ -40,15 +41,16 @@ export class RateLimiter {
   }
 }
 
-// A 429 from HyperSync has no Retry-After, but it does carry
+// A 429 from HyperSync has no Retry-After, but it usually carries
 // x-ratelimit-reset: the seconds left in the window. The fixed backoff never
-// adds up to that, so a throttled call would always give up too early.
+// adds up to that, so a throttled call would always give up too early. The
+// headers are optional, so without a valid reset value wait out a whole
+// window: anything shorter can use up every attempt inside the same window.
 function retryDelayMs(res: Response | null, attempt: number): number {
   if (res?.status === 429) {
     const reset = Number(res.headers.get('x-ratelimit-reset'));
-    if (Number.isFinite(reset) && reset > 0) {
-      return reset * 1000 + Math.random() * RATE_LIMIT_JITTER_MS;
-    }
+    const waitMs = Number.isFinite(reset) && reset > 0 ? reset * 1000 : RATE_LIMIT_WINDOW_MS;
+    return waitMs + Math.random() * RATE_LIMIT_JITTER_MS;
   }
   return TRANSIENT_RETRY_DELAY_MS * attempt;
 }

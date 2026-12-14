@@ -20,6 +20,8 @@ export const LAG_RETRY_DELAY_MS = 5_000;
 export const TRANSIENT_RETRY_ATTEMPTS = 8;
 export const TRANSIENT_RETRY_DELAY_MS = 2_000;
 export const RATE_LIMIT_JITTER_MS = 1_000;
+// HyperSync meters requests over a 60-second window.
+export const RATE_LIMIT_WINDOW_MS = 60_000;
 export const REQUEST_TIMEOUT_MS = 30_000;
 
 // A metered token gets 30 HyperSync requests a minute, shared with envio's
