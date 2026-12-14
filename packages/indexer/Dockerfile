@@ -20,4 +20,6 @@ WORKDIR /app/packages/indexer
 RUN pnpm envio codegen
 RUN pnpm install --frozen-lockfile --filter @stylus-dashboard/indexer
 
-CMD ["pnpm", "envio", "start", "-r"]
+# No -r: a restart resumes from the last checkpoint instead of wiping the
+# data. A change to config or schema needs a manual reset, see README.md.
+CMD ["pnpm", "envio", "start"]

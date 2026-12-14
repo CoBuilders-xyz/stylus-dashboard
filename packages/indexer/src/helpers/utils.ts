@@ -71,8 +71,7 @@ export type PostJsonResult = {
 
 // POST with retries on network errors, 5xx and 429. Anything else comes back
 // for the caller to judge. Without this, one flaky upstream response would
-// kill the whole indexer process, and the deploy runs `envio start -r`, so a
-// crash also wipes all progress.
+// kill the whole indexer process and stall the sync until it restarts.
 // A 429 is retried until it clears and does not use up the attempt budget:
 // the budget always comes back, and giving up on it only crashes the sync.
 // Network errors and 5xx get TRANSIENT_RETRY_ATTEMPTS, backing off a bit

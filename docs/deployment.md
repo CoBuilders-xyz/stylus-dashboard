@@ -14,7 +14,7 @@ The production Web and indexer were observed on commit `4ad27299f088397f2573a98e
 
 Use the repository root as Docker build context. Select `apps/web/Dockerfile` for Web and `packages/indexer/Dockerfile` for Envio. Keep one indexer instance per dataset and retain PostgreSQL storage across restarts. Use Railway's PostgreSQL template with its persistent volume; the observed production template is PostgreSQL 18. Hasura uses `hasura/graphql-engine:v2.43.0`.
 
-Web's Dockerfile runs the standalone Next.js server. The current indexer Dockerfile runs **`pnpm envio start -r`**, which requests a reset. For persistent operation, review using `pnpm envio start` in both the Dockerfile and any Railway Start Command override, then verify resume behavior through a controlled restart.
+Web's Dockerfile runs the standalone Next.js server. The indexer Dockerfile runs **`pnpm envio start`** without `-r`, so a restart or redeploy resumes from the last checkpoint. Do not set a Railway Start Command override. A change that Envio reports as incompatible needs a [manual reset](../packages/indexer/README.md#resetting-the-indexer).
 
 ### PostgreSQL
 
@@ -120,5 +120,5 @@ Monitor Web/Hasura availability, indexer restart count and errors, PostgreSQL st
 - **Incorrect Web GraphQL URL:** correct the build variable and rebuild Web.
 - **Rate-limited/stalled HyperSync:** inspect upstream allowance and logs; restore access, restart without `-r`, and verify progress. Do not repeatedly erase the dataset.
 - **Incompatible schema/chain/start block:** stop and plan the migration. Prefer a separate database plus Hasura for a replacement dataset, synchronize and validate it, then switch Web's endpoint. An isolated `ENVIO_PG_SCHEMA` also requires matching Hasura metadata and public query review; the permission script assumes `public`.
-- **Intentional full reindex:** only after a backup and a maintenance plan, run `pnpm envio start --config config.arbitrum-one.yaml -r` once in the indexer service's configured environment. This clears and rebuilds indexer storage. Restore ordinary startup immediately afterward.
+- **Intentional full reindex:** only after a backup and a maintenance plan, follow the [manual reset](../packages/indexer/README.md#resetting-the-indexer). It clears and rebuilds indexer storage. Restore ordinary startup immediately afterward.
 - **Rollback:** redeploy the previously verified Web/indexer commit only if it remains compatible with the current schema and configuration. Otherwise restore the matching database backup or validated replacement dataset as well. Do not assume a code rollback reverses data migrations.
