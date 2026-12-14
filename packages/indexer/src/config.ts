@@ -9,7 +9,9 @@ export const DEPLOYER_BOTH = 'both';
 export const HISTORICAL_WINDOW = 10_000;
 export const REALTIME_WINDOW = 300;
 // Must stay aligned with the mainnet start_block: (HISTORICAL_END_BLOCK - start_block) % HISTORICAL_WINDOW === 0
-export const HISTORICAL_END_BLOCK = 490_000_000;
+// Bump this close to the head before a full sync: past it, every 300 blocks
+// cost at least one request, so a stale value adds days of backfill.
+export const HISTORICAL_END_BLOCK = 533_000_000;
 
 export const DEFAULT_DEVNODE_RPC_URL = 'http://localhost:8547';
 export const hypersyncTracesUrl = (chainId: number) =>
@@ -24,6 +26,17 @@ export const RATE_LIMIT_JITTER_MS = 1_000;
 export const RATE_LIMIT_WINDOW_MS = 60_000;
 export const REQUEST_TIMEOUT_MS = 30_000;
 
-// A metered token gets 30 HyperSync requests a minute, shared with envio's
-// own event sync.
-export const HYPERSYNC_CALLS_PER_MINUTE = 25;
+// The metered token answers with x-ratelimit-limit "15000;w=60" and
+// x-ratelimit-cost 1000: 15 requests a minute, shared with envio's own event
+// sync. 13 leaves room for that sync. Set HYPERSYNC_CALLS_PER_MINUTE to match
+// a bigger token tier.
+export const DEFAULT_HYPERSYNC_CALLS_PER_MINUTE = 13;
+
+export function hypersyncCallsPerMinute(raw = process.env.HYPERSYNC_CALLS_PER_MINUTE): number {
+  const value = Number(raw);
+  return raw !== undefined && raw !== '' && Number.isInteger(value) && value > 0
+    ? value
+    : DEFAULT_HYPERSYNC_CALLS_PER_MINUTE;
+}
+
+export const HYPERSYNC_CALLS_PER_MINUTE = hypersyncCallsPerMinute();

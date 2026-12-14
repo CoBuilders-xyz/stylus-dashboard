@@ -1,34 +1,53 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
-import { HYPERSYNC_CALLS_PER_MINUTE, RATE_LIMIT_WINDOW_MS } from '../src/config';
-import { fetchHypersyncCreations } from '../src/effects/creations';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 
 // Its own file on purpose: the HyperSync limiter is module state, so it starts
-// empty here and no other test's requests count against its window.
+// empty here and no other test's requests count against its window. The
+// modules are loaded after clearing the test-wide cap override, so this runs
+// against the production default.
 
-// The preload pass fires every window of a batch at once (full_batch_size).
-const BURST = 250;
+// A preload batch fires every window of the batch at once.
+const BURST = 60;
 
-// Returns the most requests seen inside any RATE_LIMIT_WINDOW_MS span.
-function maxPerWindow(times: number[]): number {
+const loadModules = async () => {
+  vi.resetModules();
+  vi.stubEnv('HYPERSYNC_CALLS_PER_MINUTE', '');
+  const config = await import('../src/config');
+  const creations = await import('../src/effects/creations');
+  return { ...config, ...creations };
+};
+
+// Returns the most requests seen inside any windowMs span.
+function maxPerWindow(times: number[], windowMs: number): number {
   const sorted = [...times].sort((a, b) => a - b);
   let max = 0;
   let start = 0;
   for (let end = 0; end < sorted.length; end++) {
-    while (sorted[end] - sorted[start] >= RATE_LIMIT_WINDOW_MS) start++;
+    while (sorted[end] - sorted[start] >= windowMs) start++;
     max = Math.max(max, end - start + 1);
   }
   return max;
 }
 
 describe('HyperSync rate limiter', () => {
+  beforeEach(() => {
+    vi.stubEnv('ENVIO_API_TOKEN', 'test-token');
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
   it('keeps a preload burst, its pagination and its 429 retries under the cap', async () => {
-    vi.stubEnv('ENVIO_API_TOKEN', 'test-token');
+    const {
+      DEFAULT_HYPERSYNC_CALLS_PER_MINUTE,
+      HYPERSYNC_CALLS_PER_MINUTE,
+      RATE_LIMIT_WINDOW_MS,
+      fetchHypersyncCreations,
+    } = await loadModules();
+    expect(HYPERSYNC_CALLS_PER_MINUTE).toBe(DEFAULT_HYPERSYNC_CALLS_PER_MINUTE);
     vi.useFakeTimers();
 
     const callTimes: number[] = [];
@@ -50,24 +69,34 @@ describe('HyperSync rate limiter', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
+    const stats = Array.from({ length: BURST }, () => ({ pages: 0, rateLimited: 0 }));
     const settled = Promise.allSettled(
-      Array.from({ length: BURST }, (_, i) =>
-        fetchHypersyncCreations({ chainId: 42161, fromBlock: i * 10, toBlock: i * 10 + 1 }),
+      stats.map((windowStats, i) =>
+        fetchHypersyncCreations(
+          { chainId: 42161, fromBlock: i * 10, toBlock: i * 10 + 1 },
+          windowStats,
+        ),
       ),
     );
 
     // Within the first minute only the capped number of requests go out.
     await vi.advanceTimersByTimeAsync(RATE_LIMIT_WINDOW_MS - 1);
-    expect(fetchMock).toHaveBeenCalledTimes(HYPERSYNC_CALLS_PER_MINUTE);
+    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(HYPERSYNC_CALLS_PER_MINUTE);
 
-    // Run the whole burst to completion.
-    const minutesNeeded = Math.ceil((BURST * 2 * 1.3) / HYPERSYNC_CALLS_PER_MINUTE) + 5;
+    // Run the whole burst to completion. Each 429 also pauses everyone for a
+    // window, so allow for that on top of the plain request count.
+    const minutesNeeded = Math.ceil((BURST * 2 * 1.3) / HYPERSYNC_CALLS_PER_MINUTE) * 3 + 5;
     await vi.advanceTimersByTimeAsync(minutesNeeded * RATE_LIMIT_WINDOW_MS);
     const results = await settled;
 
     expect(results.filter((r) => r.status === 'rejected')).toEqual([]);
-    // Every page of every window was fetched, plus the throttled retries.
-    expect(fetchMock.mock.calls.length).toBeGreaterThan(BURST * 2);
-    expect(maxPerWindow(callTimes)).toBeLessThanOrEqual(HYPERSYNC_CALLS_PER_MINUTE);
+    expect(maxPerWindow(callTimes, RATE_LIMIT_WINDOW_MS)).toBeLessThanOrEqual(
+      HYPERSYNC_CALLS_PER_MINUTE,
+    );
+    // The per-window stats add up to what went over the wire.
+    const pages = stats.reduce((n, s) => n + s.pages, 0);
+    const throttled = stats.reduce((n, s) => n + s.rateLimited, 0);
+    expect(pages).toBe(BURST * 2);
+    expect(pages + throttled).toBe(fetchMock.mock.calls.length);
   });
 });

@@ -41,5 +41,4 @@ The Markdown documentation is served at [cobuilders-xyz.github.io/stylus-dashboa
 The following remain unresolved:
 
 - **Comparison public permission:** the existing Hasura lacks `DeployerRegistry_aggregate`. Set the indexer's `ENVIO_HASURA_PUBLIC_AGGREGATE` to `["StylusContract","DeployerRegistry"]` and apply the [one-time existing-metadata repair](deployment.md#existing-public-aggregate-permissions) with the production admin secret. Re-run `node scripts/check-public.mjs` to verify.
-- **Indexer reset on startup:** `packages/indexer/Dockerfile` currently runs `pnpm envio start -r`. A separate operational change should review adopting non-reset startup and verifying persisted progress through a controlled restart.
 - **Metric/UI gaps:** the current labels, unimplemented Health placeholders, hidden sidebar at narrow widths and legacy daily-total semantics are described in the usage guide and methodology.

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { createTestIndexer } from 'envio';
 import {
   ARBITRUM_ONE_CHAIN_ID,
+  DEFAULT_HYPERSYNC_CALLS_PER_MINUTE,
   HISTORICAL_END_BLOCK,
   HISTORICAL_WINDOW,
   REALTIME_WINDOW,
@@ -10,6 +11,7 @@ import {
   RATE_LIMIT_WINDOW_MS,
   TRANSIENT_RETRY_ATTEMPTS,
   TRANSIENT_RETRY_DELAY_MS,
+  hypersyncCallsPerMinute,
 } from '../src/config';
 import { hexToNumber, postJson } from '../src/helpers/utils';
 import {
@@ -1068,17 +1070,51 @@ describe('postJson retries', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('gives up after the attempt budget', async () => {
+  it('gives up on 5xx after the attempt budget', async () => {
     vi.useFakeTimers();
     // A fresh Response per attempt: the body can only be read once.
-    const fetchMock = vi.fn().mockImplementation(async () => rateLimited('1'));
+    const fetchMock = vi.fn().mockImplementation(async () => new Response('boom', { status: 503 }));
     vi.stubGlobal('fetch', fetchMock);
 
     const pending = postJson('https://example.test', {}, '{}');
-    const assertion = expect(pending).rejects.toThrow('429');
-    await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_ATTEMPTS * 3_000);
+    const assertion = expect(pending).rejects.toThrow('503');
+    await vi.advanceTimersByTimeAsync(TRANSIENT_RETRY_ATTEMPTS * TRANSIENT_RETRY_DELAY_MS * 10);
 
     await assertion;
     expect(fetchMock).toHaveBeenCalledTimes(TRANSIENT_RETRY_ATTEMPTS);
+  });
+
+  it('never gives up on 429s, which do not use the attempt budget', async () => {
+    vi.useFakeTimers();
+    const throttled = TRANSIENT_RETRY_ATTEMPTS * 3;
+    let calls = 0;
+    const fetchMock = vi
+      .fn()
+      .mockImplementation(async () => (++calls <= throttled ? rateLimited('1') : ok()));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const pending = postJson('https://example.test', {}, '{}');
+    await vi.advanceTimersByTimeAsync(throttled * (1_000 + RATE_LIMIT_JITTER_MS));
+
+    await expect(pending).resolves.toMatchObject({ status: 200, rateLimited: throttled });
+    expect(fetchMock).toHaveBeenCalledTimes(throttled + 1);
+  });
+});
+
+describe('hypersyncCallsPerMinute', () => {
+  it('defaults to the metered token budget minus room for envio', () => {
+    vi.stubEnv('HYPERSYNC_CALLS_PER_MINUTE', '');
+    expect(hypersyncCallsPerMinute()).toBe(DEFAULT_HYPERSYNC_CALLS_PER_MINUTE);
+    vi.unstubAllEnvs();
+  });
+
+  it('takes a positive integer override', () => {
+    expect(hypersyncCallsPerMinute('120')).toBe(120);
+  });
+
+  it('ignores invalid values', () => {
+    for (const raw of ['0', '-5', '2.5', 'abc']) {
+      expect(hypersyncCallsPerMinute(raw)).toBe(DEFAULT_HYPERSYNC_CALLS_PER_MINUTE);
+    }
   });
 });
