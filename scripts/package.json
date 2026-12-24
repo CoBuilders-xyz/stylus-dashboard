@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "viem": "^2.21.0"
+    "viem": "^2.58.14"
   },
   "devDependencies": {
     "tsx": "^4.19.0",
